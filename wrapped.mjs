@@ -18,6 +18,7 @@ const SANS = `'Inter','Segoe UI',-apple-system,BlinkMacSystemFont,'Helvetica Neu
 const MONO = `ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace`
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const SKIPPED_LANGUAGES = ['Makefile']
 
 const query = `query($login: String!, $from: DateTime!, $to: DateTime!) {
   user(login: $login) {
@@ -30,7 +31,6 @@ const query = `query($login: String!, $from: DateTime!, $to: DateTime!) {
     repositories(ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC, first: 100) {
       totalCount
       nodes {
-        stargazerCount
         languages(first: 10, orderBy: { field: SIZE, direction: DESC }) { edges { size node { name } } }
       }
     }
@@ -70,11 +70,10 @@ for (let i = settled.length - 1; i >= 0 && settled[i].contributionCount > 0; i--
 const bestMonth = months.indexOf(Math.max(...months))
 const bestDay = weekdays.indexOf(Math.max(...weekdays))
 const repos = user.repositories
-const stars = repos.nodes.reduce((sum, repo) => sum + repo.stargazerCount, 0)
 
 const bytes = new Map()
 for (const repo of repos.nodes)
-  for (const edge of repo.languages.edges)
+  for (const edge of repo.languages.edges.filter((edge) => !SKIPPED_LANGUAGES.includes(edge.node.name)))
     bytes.set(edge.node.name, bytes.has(edge.node.name) ? bytes.get(edge.node.name) + edge.size : edge.size)
 const allBytes = [...bytes.values()].reduce((sum, size) => sum + size, 0)
 const languages = [...bytes.entries()]
@@ -99,8 +98,9 @@ const columns = Math.ceil((daysInYear + jan1.getUTCDay()) / 7)
 const pitch = 928 / columns
 const cell = pitch * 0.8
 const counts = new Map(days.map((day) => [day.date, day.contributionCount]))
-const peak = Math.max(...days.map((day) => day.contributionCount))
-const level = (count) => (count > 0 ? Math.ceil((count / peak) * 4) : 0)
+const active = days.map((day) => day.contributionCount).filter((count) => count > 0).sort((a, b) => a - b)
+const cuts = [0.25, 0.5, 0.75].map((quantile) => active[Math.floor(quantile * active.length)])
+const level = (count) => (count > 0 ? 1 + cuts.filter((cut) => count > cut).length : 0)
 const ribbon = Array.from({ length: daysInYear }, (_, index) => {
   const date = new Date(jan1.getTime() + index * 864e5).toISOString().slice(0, 10)
   const slot = index + jan1.getUTCDay()
@@ -145,10 +145,10 @@ const weekday = card(339, 638, 322, 200, VIOLET, `
   ${big(30, 132, WEEKDAYS[bestDay].slice(0, 3), PAPER, 76)}
   ${label(32, 168, `${weekdays[bestDay]} on ${WEEKDAYS[bestDay]}s`, PAPER, 0.8)}`)
 
-const starred = card(678, 638, 322, 200, BUTTER, `
-  ${label(32, 50, 'Stars', INK)}
-  ${big(30, 132, stars.toLocaleString('en-US'), INK, 76)}
-  ${label(32, 168, `Across ${plural(repos.totalCount, 'public repo')}`, INK)}`)
+const shipped = card(678, 638, 322, 200, BUTTER, `
+  ${label(32, 50, 'Public repos', INK)}
+  ${big(30, 132, repos.totalCount, INK, 76)}
+  ${label(32, 168, `In ${plural(bytes.size, 'language')}`, INK)}`)
 
 // languages: one stacked bar, share of bytes across public repos
 const TINTS = [MINT, CORAL, BUTTER, SKY, VIOLET]
@@ -171,5 +171,5 @@ const stack = card(0, 854, 1000, 146, INK, `
 
 writeFileSync(
   'wrapped.svg',
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" role="img" aria-label="${esc(NAME)}'s ${YEAR} GitHub Wrapped">${hero}${contributions}${streak}${month}${weekday}${starred}${stack}</svg>\n`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" role="img" aria-label="${esc(NAME)}'s ${YEAR} GitHub Wrapped">${hero}${contributions}${streak}${month}${weekday}${shipped}${stack}</svg>\n`,
 )
